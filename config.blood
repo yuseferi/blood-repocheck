@@ -1,0 +1,77 @@
+/// Settings from `.repocheck.yml`.
+namespace repocheck
+
+pub struct Config {
+    /// Files that no check reads, as globs from the top of the repository.
+    pub exclude: Vec<str> = [],
+    /// `error`, `warning` or `info`: what makes the run fail.
+    pub fail_on: str = "info",
+    pub actions: bool = true,
+    pub dockerfiles: bool = true,
+    pub markdown: bool = true,
+    /// Regular expressions for messages about workflows to leave out.
+    pub actions_ignore: Vec<str> = [],
+    pub runner_labels: Vec<str> = [],
+    /// Rule codes to leave out.
+    pub dockerfiles_ignore: Vec<str> = [],
+    /// Links that are not checked, as globs.
+    pub markdown_ignore: Vec<str> = [],
+    pub headings: bool = true,
+}
+
+pub struct Refused { pub why: str }
+
+priv struct Entry { name: str, line: u64, value: u64 }
+
+priv fn entries(t: actions.Tree, n: u64, known: Vec<str>) -> Vec<Entry> fails { Refused } {
+    let x = t.nodes[n]
+    let out: Vec<Entry> = []
+    if x.tag == "null" { return out }
+    if x.kind != .Map { fail Refused { why: "line ${x.line}: expected names and values here" } }
+    for i in 0..x.kids.len() / 2 {
+        let k = t.nodes[x.kids[i * 2]]
+        if !known.contains(k.value) { fail Refused { why: "line ${k.line}: unknown name ${k.value}; known are ${std.text.join(known, ", ")}" } }
+        out.push(Entry { name: k.value.clone(), line: k.line, value: x.kids[i * 2 + 1] })
+    }
+    out
+}
+
+priv fn list(t: actions.Tree, e: Entry) -> Vec<str> fails { Refused } {
+    let x = t.nodes[e.value]
+    if x.kind != .Seq { fail Refused { why: "line ${e.line}: ${e.name} must be a list" } }
+    let out: Vec<str> = []
+    for k in x.kids { out.push(t.nodes[k].value.clone()) }
+    out
+}
+
+priv fn yes(t: actions.Tree, e: Entry) -> bool fails { Refused } {
+    let x = t.nodes[e.value]
+    if x.tag != "bool" { fail Refused { why: "line ${e.line}: ${e.name} must be true or false" } }
+    std.text.lower(x.value) == "true"
+}
+
+pub fn parse(src: str) -> Config fails { Refused } {
+    let c = Config {}
+    let r = try { actions.read(src)? } catch { actions.BadYaml { why, line, .. } => fail Refused { why: "line $line: $why" } }
+    let t = r.tree
+    let root = t.root ?? { return c }
+    for e in entries(t, root, ["exclude", "fail-on", "actions", "dockerfiles", "markdown"])? {
+        match e.name {
+            "exclude" => c.exclude = list(t, e)?,
+            "fail-on" => c.fail_on = t.nodes[e.value].value.clone(),
+            "actions" => for f in entries(t, e.value, ["enabled", "ignore", "runner-labels"])? {
+                if f.name == "enabled" { c.actions = yes(t, f)? } else if f.name == "ignore" { c.actions_ignore = list(t, f)? } else { c.runner_labels = list(t, f)? }
+            },
+            "dockerfiles" => for f in entries(t, e.value, ["enabled", "ignore"])? { if f.name == "enabled" { c.dockerfiles = yes(t, f)? } else { c.dockerfiles_ignore = list(t, f)? } },
+            _ => for f in entries(t, e.value, ["enabled", "ignore", "headings"])? {
+                if f.name == "enabled" { c.markdown = yes(t, f)? } else if f.name == "ignore" { c.markdown_ignore = list(t, f)? } else { c.headings = yes(t, f)? }
+            },
+        }
+    }
+    let _ = weight(c.fail_on)?
+    c
+}
+
+pub fn weight(level: str) -> u64 fails { Refused } {
+    match level { "error" => 3, "warning" => 2, "info" => 1, _ => fail Refused { why: "fail-on must be error, warning or info, not $level" } }
+}

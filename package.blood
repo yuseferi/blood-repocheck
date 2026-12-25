@@ -1,0 +1,13 @@
+Package {
+    name: "repocheck"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "repocheck.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "actions", source: .Git { url: "https://github.com/yuseferi/blood-actionlint.git", tag: "v0.1.0" }, caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "dockerlint", source: .Git { url: "https://github.com/yuseferi/blood-hadolint.git", tag: "v0.1.0" }, caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "links", source: .Git { url: "https://github.com/yuseferi/blood-lychee.git", tag: "v0.1.0" }, caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }
+    ]
+}

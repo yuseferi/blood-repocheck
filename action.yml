@@ -1,0 +1,32 @@
+name: blood-repocheck
+description: Checks the workflows, Dockerfiles and Markdown links of a repository
+inputs:
+  path:
+    description: The top of the repository to check
+    default: .
+  config:
+    description: Configuration file. The default is .repocheck.yml in path
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: v0.1.0
+        TARGET: ${{ runner.os }}-${{ runner.arch }}
+        CHECK_PATH: ${{ inputs.path }}
+        CHECK_CONFIG: ${{ inputs.config }}
+      run: |
+        case "$TARGET" in
+          Linux-X64|Linux-ARM64|macOS-ARM64) ;;
+          *) echo "::error::blood-repocheck has no build for $TARGET"; exit 2 ;;
+        esac
+        dir=$(mktemp -d)
+        url="https://github.com/yuseferi/blood-repocheck/releases/download/$VERSION"
+        for f in "blood-repocheck-$TARGET.tar.gz" SHA256SUMS; do
+          curl -fsSL --retry 3 -o "$dir/$f" "$url/$f"
+        done
+        (cd "$dir" && grep " blood-repocheck-$TARGET.tar.gz\$" SHA256SUMS | shasum -a 256 -c - && tar xzf "blood-repocheck-$TARGET.tar.gz")
+        args=(--format github)
+        if [ -n "$CHECK_CONFIG" ]; then args+=(--config "$CHECK_CONFIG"); fi
+        "$dir/blood-repocheck" "${args[@]}" -- "$CHECK_PATH"

@@ -1,0 +1,134 @@
+/// `blood-repocheck`: checks the workflows, Dockerfiles and Markdown links of a repository.
+namespace repocheck
+
+/// Check the workflows, Dockerfiles and Markdown links of a repository. Exits 1 when there are problems.
+@derive(cli.Command)
+pub struct Args {
+    @cli.Command(value_name: "FILE", help: "Configuration file [default: .repocheck.yml]", default: "")
+    config: str,
+    @cli.Command(value_name: "NAME", help: "text, json or github, which marks lines in pull requests", default: "text")
+    format: str,
+    @cli.Command(positional: true, value_name: "DIR", help: "The top of the repository", default: ".")
+    dir: str,
+}
+
+/// A problem. `check` is `actions`, `dockerfiles` or `markdown`; `column` is 0 when it is not known.
+@derive(std.Json)
+pub struct Problem { pub check: str, pub file: str, pub line: u64, pub column: u64, pub level: str, pub rule: str, pub message: str }
+
+@derive(std.Json)
+pub struct Report { pub workflows: u64, pub dockerfiles: u64, pub markdown: u64, pub problems: Vec<Problem> }
+
+pub fn is_dockerfile(path: str) -> bool {
+    let parts = path.split("/")
+    let name = std.text.lower(parts[parts.len() - 1])
+    (name == "dockerfile" || name == "containerfile" || name.starts_with("dockerfile.") || name.ends_with(".dockerfile")) && !name.ends_with(".dockerignore")
+}
+
+/// `path` as seen from `dir`.
+priv fn inside(dir: str, path: str) -> str {
+    let p = if dir != "." && path.starts_with("$dir/") { path[dir.len() + 1..].clone() } else { path.clone() }
+    if p.starts_with("./") { p[2..].clone() } else { p }
+}
+
+priv fn excluded(c: Config, path: str) -> bool {
+    for g in c.exclude { if actions.matches(g, path) { return true } }
+    false
+}
+
+priv fn load(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }
+
+priv fn check_workflows(dir: str, c: Config, mut r: Report) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let folder = std.path.join(dir, ".github/workflows")
+    if !std.sys.Fs.exists(folder)? { return }
+    let root = std.sys.Fs.resolve(dir)?
+    let w = try { actions.open_world(root, "")? } catch { actions.Refused { why } => fail Refused { why } }
+    for l in c.runner_labels { w.config.labels.push(l.clone()) }
+    for e in std.sys.Fs.list(folder)? {
+        let path = ".github/workflows/${e.name}"
+        if !(e.name.ends_with(".yml") || e.name.ends_with(".yaml")) || excluded(c, path) { continue }
+        r.workflows += 1
+        let src = load("$folder/${e.name}")?
+        let found = try { actions.check_source(src, path, mut w, c.actions_ignore)? } catch { actions.Refused { why } => fail Refused { why } }
+        for f in found { r.problems.push(Problem { check: "actions", file: path.clone(), line: f.line, column: f.col, level: "error", rule: f.kind.clone(), message: f.message.clone() }) }
+    }
+}
+
+priv fn check_dockerfiles(dir: str, c: Config, mut r: Report) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let w = walk.Walk.new(walk.Options.new([dir.clone()]))
+    while w.next() is .Some(e) {
+        let path = inside(dir, e.path)
+        if e.kind != std.sys.FileKind.File || !is_dockerfile(path) || excluded(c, path) { continue }
+        r.dockerfiles += 1
+        for f in dockerlint.lint(load(e.path)?, path, c.dockerfiles_ignore) { r.problems.push(Problem { check: "dockerfiles", file: path.clone(), line: f.line, column: 0, level: f.level.clone(), rule: f.code.clone(), message: f.message.clone() }) }
+    }
+    if w.all_errors().len() > 0 { fail Refused { why: w.all_errors()[0].clone() } }
+}
+
+priv fn check_markdown(dir: str, c: Config, mut r: Report) needs { std.sys.Fs } fails { Refused } {
+    let a = links.Args { root_dir: dir.clone(), exclude: c.markdown_ignore.clone(), exclude_path: [], no_fragments: !c.headings, all: false, json: true, inputs: [dir.clone()] }
+    let found = try { links.run(a)? } catch { links.Refused { why } => fail Refused { why }, std.sys.IoError { kind, path, .. } => fail Refused { why: "$path: $kind" } }
+    r.markdown = found.files
+    for b in found.broken {
+        let path = inside(dir, b.file)
+        if !excluded(c, path) { r.problems.push(Problem { check: "markdown", file: path, line: b.line, column: 0, level: "error", rule: "broken-link", message: "${b.link}: ${b.why}" }) }
+    }
+}
+
+pub fn check(dir: str, c: Config) -> Report needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let r = Report { workflows: 0, dockerfiles: 0, markdown: 0, problems: [] }
+    if c.actions { check_workflows(dir, c, mut r)? }
+    if c.dockerfiles { check_dockerfiles(dir, c, mut r)? }
+    if c.markdown { check_markdown(dir, c, mut r)? }
+    r
+}
+
+/// Escapes text for a GitHub workflow command, more so for a `property`.
+priv fn escaped(s: str, property: bool) -> str {
+    let t = s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if property { t.replace(":", "%3A").replace(",", "%2C") } else { t }
+}
+
+/// `before` is put before file names in GitHub's marks, which count from the top of the checkout.
+pub fn render(r: Report, format: str, before: str) -> str {
+    if format == "json" { return "${std.json.encode(r)}\n" }
+    let out = ""
+    for p in r.problems {
+        let at = if p.column > 0 { "${p.line}:${p.column}" } else { "${p.line}" }
+        if format == "github" {
+            let level = if p.level == "info" { "notice" } else { p.level.clone() }
+            let col = if p.column > 0 { ",col=${p.column}" } else { "" }
+            out.push("::$level file=${escaped(std.path.join(before, p.file), true)},line=${std.num.max(p.line, 1)}$col,title=${escaped("${p.check} ${p.rule}", true)}::${escaped(p.message, false)}\n")
+        } else { out.push("${p.file}:$at: ${p.level}: ${p.message} [${p.check} ${p.rule}]\n") }
+    }
+    out.push("${r.problems.len()} problems in ${r.workflows} workflows, ${r.dockerfiles} Dockerfiles and ${r.markdown} Markdown files\n")
+    out
+}
+
+priv fn settings(dir: str, file: str) -> Config needs { std.sys.Fs } fails { Refused } {
+    let names: Vec<str> = if file != "" { [file.clone()] } else { [std.path.join(dir, ".repocheck.yml"), std.path.join(dir, ".repocheck.yaml")] }
+    for n in names {
+        let src = std.sys.Fs.read_text(n) ?? { if file != "" { fail Refused { why: "could not read $n" } }; continue }
+        return try { parse(src)? } catch { Refused { why } => fail Refused { why: "$n: $why" } }
+    }
+    Config {}
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let a = cli.parse_versioned<Args>("blood-repocheck", "0.1.0", std.os.args())?
+        if !actions.one_of(a.format, ["text", "json", "github"]) { fail Refused { why: "--format must be text, json or github, not ${a.format}" } }
+        let dir = if a.dir.len() > 1 && a.dir.ends_with("/") { a.dir[..a.dir.len() - 1].clone() } else { a.dir.clone() }
+        if !std.sys.Fs.exists(dir)? { fail Refused { why: "$dir: no such folder" } }
+        let c = settings(dir, a.config)?
+        let r = check(dir, c)?
+        std.sys.Stdio.write_out(render(r, a.format, if dir == "." { "" } else { dir }))?
+        let least = weight(c.fail_on)?
+        for p in r.problems { if weight(p.level)? >= least { return 1 } }
+        0
+    } catch {
+        Refused { why } => { std.sys.Stdio.eprintln("blood-repocheck: $why"); 2 },
+        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("blood-repocheck: $path: $kind"); 2 },
+        u => cli.report(u),
+    }
+}

@@ -1,0 +1,23 @@
+name: action
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  released:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./
+      - run: mkdir bad && echo '[a](nope.md)' > bad/README.md
+      - id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          path: bad
+      - run: test "$OUTCOME" = failure
+        env:
+          OUTCOME: ${{ steps.bad.outcome }}

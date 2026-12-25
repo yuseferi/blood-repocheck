@@ -1,0 +1,29 @@
+namespace repocheck
+
+priv fn why(src: str) -> str { try { let _ = parse(src)?; "" } catch { Refused { why } => why } }
+
+test "dockerfile names" {
+    assert is_dockerfile("Dockerfile") && is_dockerfile("a/web.Dockerfile") && is_dockerfile("Dockerfile.dev") && is_dockerfile("x/Containerfile")
+    assert !is_dockerfile("Dockerfile.dockerignore") && !is_dockerfile("Dockerfiles/a.txt") && !is_dockerfile("dockerfile-notes.md")
+}
+
+test "configuration" {
+    let c = parse("exclude: [a/**]\nfail-on: error\nactions:\n  runner-labels: [big]\n  ignore: [x]\ndockerfiles:\n  enabled: false\nmarkdown:\n  headings: false\n")?
+    assert c.exclude == ["a/**"] && c.fail_on == "error"
+    assert c.runner_labels == ["big"] && c.actions_ignore == ["x"]
+    assert c.actions && !c.dockerfiles && c.markdown && !c.headings
+}
+
+test "configuration mistakes" {
+    assert parse("")?.fail_on == "info"
+    assert why("exclud: []\n").starts_with("line 1: unknown name exclud")
+    assert why("actions:\n  enabled: 1\n") == "line 2: enabled must be true or false"
+    assert why("exclude: a\n") == "line 1: exclude must be a list"
+    assert why("fail-on: bad\n").starts_with("fail-on must be")
+}
+
+test "marks for GitHub cannot be broken up by file names or messages" {
+    let p = Problem { check: "markdown", file: "a,b:c.md", line: 0, column: 0, level: "info", rule: "r", message: "50%\n::error::x" }
+    let r = Report { workflows: 0, dockerfiles: 0, markdown: 1, problems: [p] }
+    assert render(r, "github", "sub").starts_with("::notice file=sub/a%2Cb%3Ac.md,line=1,title=markdown r::50%25%0A::error::x\n")
+}
