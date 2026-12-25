@@ -18,7 +18,7 @@ runs:
         CHECK_CONFIG: ${{ inputs.config }}
       run: |
         case "$TARGET" in
-          Linux-X64|Linux-ARM64|macOS-ARM64) ;;
+          Linux-X64|macOS-ARM64) ;;
           *) echo "::error::blood-repocheck has no build for $TARGET"; exit 2 ;;
         esac
         dir=$(mktemp -d)
