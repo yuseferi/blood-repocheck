@@ -116,7 +116,7 @@ priv fn settings(dir: str, file: str) -> Config needs { std.sys.Fs } fails { Ref
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
-        let a = cli.parse_versioned<Args>("blood-repocheck", "0.1.0", std.os.args())?
+        let a = cli.parse_versioned<Args>("blood-repocheck", "0.1.1", std.os.args())?
         if !actions.one_of(a.format, ["text", "json", "github"]) { fail Refused { why: "--format must be text, json or github, not ${a.format}" } }
         let dir = if a.dir.len() > 1 && a.dir.ends_with("/") { a.dir[..a.dir.len() - 1].clone() } else { a.dir.clone() }
         if !std.sys.Fs.exists(dir)? { fail Refused { why: "$dir: no such folder" } }

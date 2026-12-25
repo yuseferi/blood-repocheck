@@ -12,7 +12,7 @@ runs:
   steps:
     - shell: bash
       env:
-        VERSION: v0.1.0
+        VERSION: v0.1.1
         TARGET: ${{ runner.os }}-${{ runner.arch }}
         CHECK_PATH: ${{ inputs.path }}
         CHECK_CONFIG: ${{ inputs.config }}

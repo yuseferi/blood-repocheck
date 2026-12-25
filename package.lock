@@ -30,11 +30,11 @@ Lock {
     LockedDep {
       name: "links"
       url: "https://github.com/yuseferi/blood-lychee.git"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "0d685c3063cbc462f570f5c3021bbb4aae10b33c"
-      hash: "blake3:9af8d612194b71f985b526633bcfbe7474f195b6ab1dc9a1efb449ddc13e674f"
-      deps: ["md", "walk"]
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "e9098725a2fb66f67afec1ede970c0e3d9f381a6"
+      hash: "blake3:139a658a6e8bc118d2e1bd7ab23c8b90716345d92ad7f18bac59db06b8eaa4a2"
+      deps: ["md", "regex", "walk"]
       caps: [.Env, .Fs, .Stdio]
     }
     LockedDep {

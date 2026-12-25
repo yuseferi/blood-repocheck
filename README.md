@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: yuseferi/blood-repocheck@v0.1.0
+      - uses: yuseferi/blood-repocheck@v0.1.1
 ```
 
 Problems show up on the lines of the pull request. It downloads a built program from this repository's releases and checks it against the checksums there. It runs on Linux x64 and macOS ARM64 runners, the two systems that Blood has builds for. The inputs are `path` and `config`.
