@@ -1,5 +1,7 @@
 # blood-repocheck
 
+[![BloodPkg](https://bloodpkg.org/badge/yuseferi/blood-repocheck.svg)](https://bloodpkg.org/pkg/yuseferi/blood-repocheck/)
+
 Checks the GitHub Actions workflows, Dockerfiles and Markdown links of a repository in one run, without using the network. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```console
