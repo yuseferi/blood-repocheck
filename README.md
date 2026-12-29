@@ -1,5 +1,7 @@
 # blood-repocheck
 
+[![Awesome Blood](https://img.shields.io/badge/Awesome-Blood-7a1f2b)](https://ngmisl.github.io/awesome-blood/)
+
 Checks the GitHub Actions workflows, Dockerfiles and Markdown links of a repository in one run, without using the network. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```console
